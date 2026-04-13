@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 
 import sentry_sdk
 from django.db import IntegrityError
-from django.db.models import F, Q
+from django.db.models import Exists, F, OuterRef, Q
 from drf_spectacular.utils import extend_schema
 from rest_framework.exceptions import ParseError
 from rest_framework.request import Request
@@ -182,31 +182,27 @@ def _filter_releases_by_query(queryset, organization, query, filter_params):
             )
 
         if search_filter.key.name == ENVIRONMENT_KEY:
+            from sentry.models.releaseprojectenvironment import ReleaseProjectEnvironment
+
             negated = search_filter.operator in ("!=", "NOT IN")
             kind, value_o = search_filter.value.classify_and_format_wildcard()
             project_ids = filter_params["project_id"]
+            env_filter: dict[str, object] = {
+                "release": OuterRef("pk"),
+                "project_id__in": project_ids,
+            }
             if kind == "infix":
-                env_q = Q(
-                    releaseprojectenvironment__environment__name__icontains=value_o,
-                    releaseprojectenvironment__project_id__in=project_ids,
-                )
+                env_filter["environment__name__icontains"] = value_o
             elif kind == "prefix":
-                env_q = Q(
-                    releaseprojectenvironment__environment__name__istartswith=value_o,
-                    releaseprojectenvironment__project_id__in=project_ids,
-                )
+                env_filter["environment__name__istartswith"] = value_o
             elif kind == "suffix":
-                env_q = Q(
-                    releaseprojectenvironment__environment__name__iendswith=value_o,
-                    releaseprojectenvironment__project_id__in=project_ids,
-                )
+                env_filter["environment__name__iendswith"] = value_o
             else:
                 env_names = value_o if isinstance(value_o, list) else [value_o]
-                env_q = Q(
-                    releaseprojectenvironment__environment__name__in=env_names,
-                    releaseprojectenvironment__project_id__in=project_ids,
-                )
-            queryset = queryset.exclude(env_q) if negated else queryset.filter(env_q)
+                env_filter["environment__name__in"] = env_names
+
+            env_query = Exists(ReleaseProjectEnvironment.objects.filter(**env_filter))
+            queryset = queryset.exclude(env_query) if negated else queryset.filter(env_query)
 
     return queryset
 
@@ -418,7 +414,6 @@ class OrganizationReleasesEndpoint(OrganizationReleasesBaseEndpoint, ReleaseAnal
                     status=400,
                 )
 
-        queryset = queryset.distinct()
         queryset = filter_releases_by_projects(queryset, filter_params["project_id"])
 
         if sort == "date":
