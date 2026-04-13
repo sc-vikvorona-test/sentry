@@ -293,9 +293,9 @@ class SlackIntegration(NotifyBasicMixin, IntegrationInstallation, IntegrationNot
         if is_channel:
             return SlackScope.CHANNELS_HISTORY in installed_scope_set
 
-        # Shouldn't reach here unless channel_info is empty (most likely
-        # an API error or an unrecognized conversation type).
-        return False
+        # If channel_info is empty, the API call likely failed. Return True
+        # to avoid incorrectly showing the missing-scope footer for transient errors.
+        return True
 
     def get_conversations_info(
         self,
