@@ -18,7 +18,6 @@ from sentry.exceptions import (
 from sentry.explore.utils import is_logs_enabled, is_trace_metrics_alerts_enabled
 from sentry.incidents.logic import (
     check_aggregate_column_support,
-    get_column_from_aggregate,
     query_datasets_to_type,
     translate_aggregate_field,
 )
@@ -34,7 +33,6 @@ from sentry.snuba.entity_subscription import (
     get_entity_key_from_query_builder,
     get_entity_subscription,
 )
-from sentry.snuba.metrics.naming_layer.mri import is_mri
 from sentry.snuba.models import (
     ExtrapolationMode,
     QuerySubscription,
@@ -299,32 +297,6 @@ class SnubaQueryValidator(BaseDataSourceValidator[QuerySubscription]):
 
     def _validate_query(self, data: dict[str, Any]) -> None:
         dataset = data.setdefault("dataset", Dataset.Events)
-
-        if features.has(
-            "organizations:custom-metrics",
-            self.context["organization"],
-            actor=self.context.get("user", None),
-        ) or features.has(
-            "organizations:insights-alerts",
-            self.context["organization"],
-            actor=self.context.get("user", None),
-        ):
-            try:
-                column_is_mri = is_mri(
-                    get_column_from_aggregate(
-                        data["aggregate"],
-                        allow_mri=True,
-                        allow_eap=dataset == Dataset.EventsAnalyticsPlatform,
-                    )
-                )
-            # If the column raises an invalid search query its definitely not an MRI, and validate_aggregate will
-            # determine if there's any issues with it
-            except InvalidSearchQuery:
-                column_is_mri = False
-            if column_is_mri and dataset != Dataset.PerformanceMetrics:
-                raise serializers.ValidationError(
-                    "You can use an MRI only on alerts on performance metrics"
-                )
 
         query_type = data.setdefault("query_type", query_datasets_to_type[dataset])
 
