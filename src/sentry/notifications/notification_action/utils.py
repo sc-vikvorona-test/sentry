@@ -9,11 +9,20 @@ from sentry.notifications.notification_action.registry import (
     metric_alert_handler_registry,
 )
 from sentry.notifications.notification_action.types import BaseMetricAlertHandler
+from sentry.notifications.platform.service import NotificationService
+from sentry.notifications.platform.target import (
+    IntegrationNotificationTarget,
+)
 from sentry.notifications.platform.templates.issue import (
     IssueNotificationData,
     SerializableRuleProxy,
 )
+from sentry.notifications.platform.types import (
+    NotificationProviderKey,
+    NotificationTargetResourceType,
+)
 from sentry.utils.registry import NoRegistrationExistsError
+from sentry.workflow_engine.models import Action
 from sentry.workflow_engine.types import ActionInvocation
 
 logger = logging.getLogger(__name__)
@@ -48,6 +57,8 @@ def execute_via_group_type_registry(invocation: ActionInvocation) -> None:
         return invocation.event_data.event.send_notification()
 
     try:
+        logger.info("Group Typing")
+        return execute_via_issue_alert_handler(invocation)
         handler = group_type_notification_registry.get(invocation.detector.type)
         handler.handle_workflow_action(invocation)
     except NoRegistrationExistsError:
@@ -68,26 +79,58 @@ def execute_via_group_type_registry(invocation: ActionInvocation) -> None:
 
 
 def execute_via_issue_alert_handler(invocation: ActionInvocation) -> None:
+    issue_data = issue_notification_data_factory(invocation)
+    action = invocation.action
+    target = None
+    logger.info("Buckle up boyo")
+    organization_id = invocation.detector.project.organization.id
+    if action.type == Action.Type.SLACK:
+        target = IntegrationNotificationTarget(
+            provider_key=NotificationProviderKey.SLACK,
+            resource_type=NotificationTargetResourceType.CHANNEL,
+            resource_id=action.config.get("target_identifier"),
+            integration_id=action.integration_id,
+            organization_id=organization_id,
+        )
+    elif action.type == Action.Type.DISCORD:
+        target = IntegrationNotificationTarget(
+            provider_key=NotificationProviderKey.DISCORD,
+            resource_type=NotificationTargetResourceType.CHANNEL,
+            resource_id=action.config.get("target_identifier"),
+            integration_id=action.integration_id,
+            organization_id=organization_id,
+        )
+    elif action.type == Action.Type.MSTEAMS:
+        target = IntegrationNotificationTarget(
+            provider_key=NotificationProviderKey.MSTEAMS,
+            resource_type=NotificationTargetResourceType.CHANNEL,
+            resource_id=action.config.get("target_identifier"),
+            integration_id=action.integration_id,
+            organization_id=organization_id,
+        )
+    else:
+        raise ValueError(f"Unsupported action type: {action.type}")
+    NotificationService(data=issue_data).notify_sync(targets=[target])
     """
     This exists so that all ticketing actions can use the same handler as issue alerts since that's the only way we can
     ensure that the same thread is used for the notification action.
     """
-    try:
-        handler = issue_alert_handler_registry.get(invocation.action.type)
-        handler.invoke_legacy_registry(invocation)
-    except NoRegistrationExistsError:
-        logger.exception(
-            "No notification handler found for action type: %s",
-            invocation.action.type,
-            extra={"action_id": invocation.action.id, "detector_id": invocation.detector.id},
-        )
-        raise
-    except Exception:
-        logger.exception(
-            "Error executing via issue alert handler",
-            extra={"action_id": invocation.action.id, "detector_id": invocation.detector.id},
-        )
-        raise
+    # try:
+    #     handler = issue_alert_handler_registry.get(invocation.action.type)
+    #     handler.invoke_legacy_registry(invocation)
+    # except NoRegistrationExistsError:
+    #     logger.exception(
+    #         "No notification handler found for action type: %s",
+    #         invocation.action.type,
+    #         extra={"action_id": invocation.action.id, "detector_id": invocation.detector.id},
+    #     )
+    #     raise
+    # except Exception:
+    #     logger.exception(
+    #         "Error executing via issue alert handler",
+    #         extra={"action_id": invocation.action.id, "detector_id": invocation.detector.id},
+    #     )
+    #     raise
 
 
 def execute_via_metric_alert_handler(invocation: ActionInvocation) -> None:
@@ -113,13 +156,15 @@ def execute_via_metric_alert_handler(invocation: ActionInvocation) -> None:
 
 
 def issue_notification_data_factory(invocation: ActionInvocation) -> IssueNotificationData:
-    from sentry.notifications.notification_action.types import BaseIssueAlertHandler
-
     action = invocation.action
     detector = invocation.detector
     event_data = invocation.event_data
 
-    rule_instance = BaseIssueAlertHandler.create_rule_instance_from_action(
+    handler = issue_alert_handler_registry.get(action.type)
+    if handler is None:
+        raise ValueError(f"No issue alert handler found for action type: {action.type}")
+
+    rule_instance = handler.create_rule_instance_from_action(
         action=action,
         detector=detector,
         event_data=event_data,
