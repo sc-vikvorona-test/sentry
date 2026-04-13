@@ -84,7 +84,10 @@ class AuthenticationMiddleware(MiddlewareMixin):
         try:
             result = ViewerContextAuthentication().authenticate(request)
         except AuthenticationFailed:
-            result = None
+            # Requests that attempt viewer-context auth should not fall back to
+            # session auth when the signed headers are invalid.
+            request.user, request.auth = AnonymousUser(), None
+            return
         if result:
             request.user, request.auth = result
             return

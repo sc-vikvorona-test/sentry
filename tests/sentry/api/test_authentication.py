@@ -1032,15 +1032,24 @@ class TestViewerContextAuthentication(TestCase):
         assert auth is None
 
     @override_settings(SEER_API_SHARED_SECRET=SHARED_SECRET)
-    def test_invalid_signature_returns_none(self) -> None:
+    def test_invalid_signature_raises_authentication_failed(self) -> None:
         import orjson
 
         context = orjson.dumps({"user_id": self.user.id, "actor_type": "user"}).decode()
 
         request = self._make_request(viewer_context=context, viewer_signature="bad-signature")
-        result = ViewerContextAuthentication().authenticate(request)
+        with pytest.raises(AuthenticationFailed):
+            ViewerContextAuthentication().authenticate(request)
 
-        assert result is None
+    @override_settings(SEER_API_SHARED_SECRET=SHARED_SECRET)
+    def test_invalid_json_raises_authentication_failed(self) -> None:
+        context = "{bad-json"
+        signature = self._sign_context(context)
+
+        request = self._make_request(viewer_context=context, viewer_signature=signature)
+
+        with pytest.raises(AuthenticationFailed):
+            ViewerContextAuthentication().authenticate(request)
 
     @override_settings(SEER_API_SHARED_SECRET=SHARED_SECRET)
     def test_missing_signature_returns_none(self) -> None:
@@ -1060,36 +1069,33 @@ class TestViewerContextAuthentication(TestCase):
         assert result is None
 
     @override_settings(SEER_API_SHARED_SECRET=SHARED_SECRET)
-    def test_unknown_user_id_returns_none(self) -> None:
+    def test_unknown_user_id_raises_authentication_failed(self) -> None:
         import orjson
 
         context = orjson.dumps({"user_id": 999999999, "actor_type": "user"}).decode()
         signature = self._sign_context(context)
 
         request = self._make_request(viewer_context=context, viewer_signature=signature)
-        result = ViewerContextAuthentication().authenticate(request)
-
-        assert result is None
+        with pytest.raises(AuthenticationFailed):
+            ViewerContextAuthentication().authenticate(request)
 
     @override_settings(SEER_API_SHARED_SECRET=SHARED_SECRET)
-    def test_missing_user_id_returns_none(self) -> None:
+    def test_missing_user_id_raises_authentication_failed(self) -> None:
         import orjson
 
         context = orjson.dumps({"actor_type": "system"}).decode()
         signature = self._sign_context(context)
 
         request = self._make_request(viewer_context=context, viewer_signature=signature)
-        result = ViewerContextAuthentication().authenticate(request)
-
-        assert result is None
+        with pytest.raises(AuthenticationFailed):
+            ViewerContextAuthentication().authenticate(request)
 
     @override_settings(SEER_API_SHARED_SECRET="")
-    def test_empty_secret_returns_none(self) -> None:
+    def test_empty_secret_raises_authentication_failed(self) -> None:
         import orjson
 
         context = orjson.dumps({"user_id": self.user.id, "actor_type": "user"}).decode()
 
         request = self._make_request(viewer_context=context, viewer_signature="anything")
-        result = ViewerContextAuthentication().authenticate(request)
-
-        assert result is None
+        with pytest.raises(AuthenticationFailed):
+            ViewerContextAuthentication().authenticate(request)

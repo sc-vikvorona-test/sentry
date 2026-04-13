@@ -1,7 +1,7 @@
 from functools import cached_property
 from unittest.mock import MagicMock, patch
 
-from django.test import RequestFactory
+from django.test import RequestFactory, override_settings
 
 from sentry.auth.services.auth import AuthenticatedToken
 from sentry.middleware.auth import AuthenticationMiddleware
@@ -135,6 +135,20 @@ class AuthenticationMiddlewareTestCase(TestCase):
 
         self.middleware.process_request(request)
         # No errors, and no user identified.
+        assert request.user.is_anonymous
+        assert request.auth is None
+
+    @override_settings(SEER_API_SHARED_SECRET="test-seer-api-shared-secret")
+    def test_invalid_viewer_context_does_not_fallback_to_session_auth(self) -> None:
+        request = self.request
+        with assume_test_silo_mode(SiloMode.MONOLITH):
+            assert login(request, self.user)
+
+        request.META["HTTP_X_VIEWER_CONTEXT"] = '{"user_id": 1, "actor_type": "user"}'
+        request.META["HTTP_X_VIEWER_CONTEXT_SIGNATURE"] = "bad-signature"
+
+        self.middleware.process_request(request)
+
         assert request.user.is_anonymous
         assert request.auth is None
 

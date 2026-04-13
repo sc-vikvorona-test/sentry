@@ -798,7 +798,7 @@ class ViewerContextAuthentication(BaseAuthentication):
 
         secret = getattr(settings, "SEER_API_SHARED_SECRET", "")
         if not secret:
-            return None
+            raise AuthenticationFailed("Invalid viewer context authentication headers")
 
         # Verify HMAC signature
         context_bytes = viewer_context.encode("utf-8")
@@ -808,21 +808,21 @@ class ViewerContextAuthentication(BaseAuthentication):
             hashlib.sha256,
         ).hexdigest()
         if not constant_time_compare(computed, viewer_signature):
-            return None
+            raise AuthenticationFailed("Invalid viewer context authentication headers")
 
         # Parse viewer context and resolve user
         try:
             data = orjson.loads(context_bytes)
         except (orjson.JSONDecodeError, ValueError, TypeError):
-            return None
+            raise AuthenticationFailed("Invalid viewer context authentication headers")
 
         user_id = data.get("user_id")
         if not user_id:
-            return None
+            raise AuthenticationFailed("Invalid viewer context authentication headers")
 
         user = user_service.get_user(user_id=user_id)
         if user is None:
-            return None
+            raise AuthenticationFailed("Invalid viewer context authentication headers")
 
         sentry_sdk.get_isolation_scope().set_tag("viewer_context_auth", True)
 
