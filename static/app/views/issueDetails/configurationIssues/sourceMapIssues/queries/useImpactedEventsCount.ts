@@ -38,8 +38,10 @@ export function useImpactedEventsCount({project}: Options): ImpactedEventsCount 
     {staleTime: 60_000}
   );
 
+  const count = data?.data?.[0]?.['count_unique(event_id)'] ?? 0;
+
   return {
-    count: data?.data?.[0]?.['count_unique(event_id)'] ?? null,
+    count: count > 0 ? count : null,
     isLoading,
     isError,
   };
