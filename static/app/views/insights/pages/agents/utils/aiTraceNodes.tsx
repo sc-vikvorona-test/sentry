@@ -66,7 +66,7 @@ export function getGenAiOpType(node: BaseNode): string | undefined {
 
   return (
     (attributeObject?.[SpanFields.GEN_AI_OPERATION_TYPE] as string | undefined) ??
-    getGenAiOperationTypeFromSpanName(node.op)
+    getGenAiOperationTypeFromSpanName(node.value.name)
   );
 }
 

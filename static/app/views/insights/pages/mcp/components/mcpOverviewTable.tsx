@@ -186,6 +186,12 @@ function SpanNameCell({
 
   const search = new MutableSearch('');
   search.addFilterValue(SpanFields.NAME, spanName);
+  if (toolName) {
+    search.addFilterValue(SpanFields.MCP_TOOL_NAME, toolName);
+  }
+  if (promptName) {
+    search.addFilterValue(SpanFields.MCP_PROMPT_NAME, promptName);
+  }
   const link = getExploreUrl({
     organization,
     selection,
@@ -200,5 +206,6 @@ function SpanNameCell({
     sort: '-count(span.duration)',
     field: fields,
   });
-  return <Link to={link}>{spanName}</Link>;
+  const displayName = toolName || promptName || spanName;
+  return <Link to={link}>{displayName}</Link>;
 }
